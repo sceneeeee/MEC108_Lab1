@@ -1,0 +1,130 @@
+#include <AccelStepper.h>
+// Stepper motor control library
+
+#define limitSwitch 9
+// Pin 9 reads the limit switch signal
+
+AccelStepper stepper1(1, 2, 5);
+// Driver mode: pin 2 = step/pulse, pin 5 = direction
+
+const float moveSpeed = 1000.0;
+// Set the speed of moving (positive for right, negative for left)
+
+const unsigned long pauseTimeMs = 1000;
+// Pause for 1 second at position ③
+
+const unsigned long leftRunTimeMs = 2000;
+// Move back left for 2 seconds, so it stops between ② and ③
+// 2000ms is suitable for the mission, it would keep a nice distance from ③
+
+enum MotionState {
+  MOVING_RIGHT,
+  PAUSING_AFTER_SENSOR,
+  MOVING_LEFT_FOR_TIME,
+  STOPPED
+};
+// Three different stages of the movement
+
+MotionState motionState = MOVING_RIGHT;
+// Start by moving right from position ①
+
+unsigned long pauseStartMs = 0;
+// Time when the pause starts
+
+unsigned long leftStartMs = 0;
+// Time when the platform starts moving left
+
+void setup() {
+  pinMode(limitSwitch, INPUT_PULLUP);
+  // Normally HIGH, becomes LOW when the limit switch is triggered
+
+  pinMode(2, OUTPUT);
+  // Step pulse output
+
+  pinMode(5, OUTPUT);
+  // Direction output
+
+  stepper1.setMaxSpeed(moveSpeed);
+  // Set the maximum speed to 1000
+
+  stepper1.setSpeed(moveSpeed);
+  // set the speed as 1000, Positive speed means moving right in this setup
+
+  Serial.begin(9600);
+  // Start serial communication at 9600 baud for debugging.
+
+  Serial.println("Moving right...");
+  // Monitor the moving state
+}
+
+void loop() {
+  if (motionState == MOVING_RIGHT) {
+    // Move right until the limit switch is triggered
+
+    if (digitalRead(limitSwitch) == HIGH) {
+      // No limit switch triggered, keep moving
+
+      stepper1.runSpeed();
+      // Run the motor at constant speed 1000
+
+    } else {
+      // Limit switch triggered, assume the platform reaches ③
+
+      pauseStartMs = millis();
+      // Record the starting time of the pause
+      // millis() might lower the similarity?
+      // While millis() is used for timing without stopping the whole program.
+      // It would be better than delay() because the program can still keep checking states.
+
+      motionState = PAUSING_AFTER_SENSOR;
+      // Go to pause state
+
+      stepper1.setSpeed(0);
+      // Stop the motor
+
+      Serial.println("Sensor hit, pausing 1 second...");
+      // Monitor the moving state
+    }
+
+  } else if (motionState == PAUSING_AFTER_SENSOR) {
+    // Wait at position ③ for 1000ms
+
+    if (millis() - pauseStartMs >= pauseTimeMs) {
+      // Check if 1 second has passed
+
+      stepper1.setSpeed(-moveSpeed);
+      // Negative speed makes the motor move in the opposite direction
+
+      leftStartMs = millis();
+      // Record when the left movement starts
+
+      motionState = MOVING_LEFT_FOR_TIME;
+      // Start moving left
+
+      Serial.println("Moving left for 2 seconds...");
+      // Monitor the moving state
+    }
+
+  } else if (motionState == MOVING_LEFT_FOR_TIME) {
+    // Move left for a fixed time
+
+    stepper1.runSpeed();
+    // Keep the motor running
+
+    if (millis() - leftStartMs >= leftRunTimeMs) {
+      // Stop after moving left for 2 seconds
+
+      stepper1.setSpeed(0);
+      // Stop the motor
+
+      motionState = STOPPED;
+      // Final state
+
+      Serial.println("Left run finished, stopped.");
+      // Monitor the moving state
+    }
+
+  } else if (motionState == STOPPED) {
+    // Task finished, do nothing
+  }
+}
